@@ -16,7 +16,6 @@ import numpy as np
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 from sklearn.metrics import mean_squared_error, r2_score
 
-FEATURE_COLS = None  # set at runtime: every *_mean and *_slope column, plus cycle_number
 TARGET = "target_capacity_ah"
 
 
@@ -56,6 +55,8 @@ def evaluate_persistence(df):
 if __name__ == "__main__":
     df = pd.read_csv("../data/processed/sliding_window_features.csv")
     feature_cols = get_feature_cols(df)
+    # Evaluate persistence and the fitted models on the same forecast rows.
+    df = df.dropna(subset=feature_cols + ["capacity_now", TARGET])
     print(f"{len(df)} windowed samples, {len(feature_cols)} features\n")
 
     all_results = [evaluate_persistence(df)]

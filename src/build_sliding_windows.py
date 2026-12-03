@@ -51,19 +51,26 @@ def _slope(y):
 def build_windows(features_path: str, out_path: str) -> pd.DataFrame:
     df = pd.read_csv(features_path).sort_values(["battery_id", "cycle_number"]).reset_index(drop=True)
 
+    if df.duplicated(["battery_id", "cycle_number"]).any():
+        raise ValueError("Expected one feature row per battery and discharge cycle.")
+
     rows = []
     for bid, g in df.groupby("battery_id"):
-        g = g.reset_index(drop=True)
-        n = len(g)
-        for i in range(WINDOW_SIZE - 1, n - HORIZON):
-            window = g.iloc[i - WINDOW_SIZE + 1: i + 1]
-            target_row = g.iloc[i + HORIZON]
+        g = g.set_index("cycle_number", drop=False)
+        for current_cycle in g.index:
+            history = np.arange(current_cycle - WINDOW_SIZE + 1, current_cycle + 1)
+            target_cycle = current_cycle + HORIZON
+            if target_cycle not in g.index or not pd.Index(history).isin(g.index).all():
+                continue
+            window = g.loc[history]
+            current_row = g.loc[current_cycle]
+            target_row = g.loc[target_cycle]
 
             row = {
                 "battery_id": bid,
-                "cycle_number": g.iloc[i]["cycle_number"],
+                "cycle_number": current_cycle,
                 "target_cycle_number": target_row["cycle_number"],
-                "capacity_now": g.iloc[i]["capacity_ah"],
+                "capacity_now": current_row["capacity_ah"],
                 "target_capacity_ah": target_row["capacity_ah"],
             }
             for col in TREND_COLS:

@@ -46,7 +46,14 @@ def build_feature_table(cycle_summary_path: str, out_path: str) -> pd.DataFrame:
         "coulombs": "charge_coulombs",
     })
 
-    # Join charge cycle N to discharge cycle N via paired_cycle (assigned in parse_mat.py)
+    # Some discharges follow multiple charge events, including short top-ups.
+    # Use the longest preceding charge with usable current integration, with
+    # the latest event breaking ties. Keep MATLAB inputs and parsed events intact.
+    charge = charge.assign(has_coulombs=np.isfinite(charge["charge_coulombs"]))
+    charge = charge.sort_values(
+        ["has_coulombs", "charge_duration_s", "seq"], na_position="first"
+    ).drop_duplicates(["battery_id", "paired_cycle"], keep="last")
+
     merged = discharge.merge(
         charge[["battery_id", "paired_cycle", "charge_duration_s", "charge_avg_voltage",
                 "charge_avg_current", "charge_max_temp", "charge_coulombs"]],
@@ -54,6 +61,7 @@ def build_feature_table(cycle_summary_path: str, out_path: str) -> pd.DataFrame:
         right_on=["battery_id", "paired_cycle"],
         how="left",
         suffixes=("", "_chg"),
+        validate="one_to_one",
     )
 
     merged["coulombic_efficiency"] = merged["discharge_coulombs"] / merged["charge_coulombs"]
@@ -96,7 +104,21 @@ def build_feature_table(cycle_summary_path: str, out_path: str) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
-    build_feature_table(
+    features = build_feature_table(
         cycle_summary_path="../data/processed/cycle_summary.csv",
         out_path="../data/processed/features.csv",
     )
+
+    import matplotlib.pyplot as plt
+
+    signals = features.drop(columns=["battery_id", "initial_capacity_ah", "capacity_fraction"])
+    correlations = signals.corr()["capacity_ah"].drop("capacity_ah").sort_values()
+    fig, ax = plt.subplots(figsize=(9, 5.3), layout="constrained")
+    ax.barh(correlations.index, correlations.values, color="#007f74")
+    ax.axvline(0, color="#555555", linewidth=0.8)
+    ax.set(xlim=(-1, 1), xlabel="Pearson correlation with measured capacity",
+           title="Per-cycle features · Descriptive correlations")
+    ax.grid(axis="x", alpha=0.2)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig("../figures/feature_correlation_with_capacity.png", dpi=160)
+    plt.close(fig)

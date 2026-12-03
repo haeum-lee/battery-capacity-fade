@@ -137,12 +137,14 @@ def parse_all(raw_data_dir: str, battery_ids: list[str], out_dir: str):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    missing = [raw_data_dir / f"{bid}.mat" for bid in battery_ids
+               if not (raw_data_dir / f"{bid}.mat").is_file()]
+    if missing:
+        raise FileNotFoundError("Missing battery data: " + ", ".join(str(path) for path in missing))
+
     all_raw, all_summary = [], []
     for bid in battery_ids:
         fp = raw_data_dir / f"{bid}.mat"
-        if not fp.exists():
-            print(f"  [skip] {fp} not found")
-            continue
         raw_df, summary_df = parse_battery_mat(str(fp), bid)
         print(f"  [ok] {bid}: {len(summary_df)} charge/discharge cycles, "
               f"{raw_df['discharge_cycle'].nunique()} discharge cycles, {len(raw_df)} raw samples")

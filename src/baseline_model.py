@@ -30,11 +30,16 @@ FEATURES = [
 TARGET = "capacity_ah"
 
 
-def leave_one_battery_out(df: pd.DataFrame):
+def leave_one_battery_out(df: pd.DataFrame, figure_path=None):
     results = []
     cells = sorted(df.battery_id.unique())
+    if figure_path:
+        import matplotlib.pyplot as plt
 
-    for held_out in cells:
+        fig, axes = plt.subplots(1, len(cells), figsize=(13, 3.7), squeeze=False,
+                                 layout="constrained", sharex=True, sharey=True)
+
+    for i, held_out in enumerate(cells):
         train = df[df.battery_id != held_out].dropna(subset=FEATURES + [TARGET])
         test = df[df.battery_id == held_out].dropna(subset=FEATURES + [TARGET])
 
@@ -46,6 +51,15 @@ def leave_one_battery_out(df: pd.DataFrame):
         r2 = r2_score(test[TARGET], pred)
         mae = np.mean(np.abs(test[TARGET] - pred))
 
+        if figure_path:
+            ax = axes[0, i]
+            limits = (min(test[TARGET].min(), pred.min()), max(test[TARGET].max(), pred.max()))
+            ax.plot(limits, limits, color="#888888", linestyle="--", linewidth=1)
+            ax.scatter(test[TARGET], pred, color="#007f74", s=9, alpha=0.65)
+            ax.set_title(f"{held_out} · R² {r2:.3f}")
+            ax.set_xlabel("Measured (Ah)")
+            ax.grid(alpha=0.2)
+
         results.append({
             "held_out_cell": held_out,
             "n_test": len(test),
@@ -55,6 +69,12 @@ def leave_one_battery_out(df: pd.DataFrame):
         })
         print(f"  held out {held_out}: RMSE={rmse:.4f} Ah, MAE={mae:.4f} Ah, R2={r2:.3f}  (n={len(test)})")
 
+    if figure_path:
+        axes[0, 0].set_ylabel("Predicted (Ah)")
+        fig.suptitle("Same-cycle sanity check · Leave-one-battery-out")
+        fig.savefig(figure_path, dpi=160)
+        plt.close(fig)
+
     return pd.DataFrame(results), model  # last model returned for feature importance illustration
 
 
@@ -63,7 +83,9 @@ if __name__ == "__main__":
     print(f"Loaded {len(df)} rows across {df.battery_id.nunique()} cells")
     print(f"Features used: {FEATURES}\n")
 
-    results_df, last_model = leave_one_battery_out(df)
+    results_df, last_model = leave_one_battery_out(
+        df, "../figures/baseline_lobo_predicted_vs_actual.png"
+    )
 
     print(f"\nMean across held-out cells: RMSE={results_df.rmse_ah.mean():.4f} Ah, "
           f"R2={results_df.r2.mean():.3f}")
