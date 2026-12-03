@@ -1,43 +1,29 @@
-# Predicting Short-Term Li-ion Battery Capacity Fade from Cycling Data
+# Technical report
 
-Lithium-ion batteries gradually lose capacity as they are repeatedly charged and discharged, making it important to predict capacity fade for battery health monitoring, maintenance, and replacement planning. This project develops a machine learning pipeline that forecasts short-term capacity fade using NASA's battery aging dataset while emphasizing careful validation and honest evaluation of model performance.
+## Forecast design
 
-## 1. Problem & Motivation
-Battery capacity fade is when a battery gradually loses the amount of charge it can store after repeated charging and discharging cycles. As the battery's capacity decreases, it becomes less efficient and cannot store and deliver the same amount of charge as it could when it was new. Predicting battery capacity fade is important because it helps estimate how much useful life a battery has remaining, allowing engineers to monitor battery health and plan maintenance or replacement before performance becomes unreliable.
+The NASA PCoE dataset contains 2,089,050 sensor rows across four lithium-ion cells. The analysis uses repeated cycles to study short-term changes in capacity. Four cells provide limited evidence for forecasts on different batteries, chemistries, or operating conditions.
 
-I used NASA's lithium-ion battery aging dataset because it is a publicly available dataset that contains real battery cycling data collected over many charge and discharge cycles. The dataset includes measurements such as voltage, current, temperature, and capacity, making it well-suited for building and evaluating a machine learning model that predicts battery capacity fade.
+Each feature row represents one discharge cycle and its associated charge. Some discharges follow more than one recorded charge event. A direct join on the paired cycle initially returned 644 rows for 636 discharge cycles. Eight duplicate cycle keys made 59 of the 568 original windows forecast nine cycles ahead.
 
-## 2. Approach
-I first parsed NASA's raw MATLAB (.mat) files into clean tables that could be used for machine learning. During preprocessing, I paired each charge cycle with its corresponding discharge cycle, handled missing and invalid sensor readings, and engineered features describing battery voltage, temperature, capacity, and efficiency.
+The revised join keeps the longest preceding charge with usable current integration, when available, to represent the main charge event. The latest event breaks ties. This is a feature-selection assumption about the charge record. Raw charge events remain available in the parsed tables. The revised window builder rejects duplicate cycle keys, requires ten consecutive history cycles, and looks up the target by cycle number at exactly `t + 10`. It yields 560 windows.
 
-The original goal of this project was to predict long-term battery degradation from early-cycle data. However, after exploring the dataset, I found that it only contained four independent batteries, which was not enough to build a reliable long-term forecasting model. Instead of forcing a long-term forecasting model that would likely overfit, I reframed the project as a short-term forecasting problem. Using a 10-cycle sliding window, the model learned from recent battery behavior to predict capacity 10 cycles into the future. This approach better matched the amount of data available while still demonstrating a complete machine learning workflow.
+## Evaluation
 
-## 3. Validation Strategy
-To evaluate the model fairly, I used Leave-One-Battery-Out (LOBO) cross-validation instead of randomly splitting rows. A random split would allow the model to train and test on different cycles from the same battery, giving an overly optimistic estimate of performance. LOBO forces the model to predict the behavior of a battery it has never seen before, providing a more realistic measure of how well it generalizes.
+All examples from the test battery are held out on each of four rotations. Features use measurements through the current discharge, including recent capacities. The persistence baseline uses the capacity at the forecast origin. All three models use the same eligible forecasts.
 
-I also compared every model against a persistence baseline, which simply assumes the battery's capacity does not change. If a machine learning model cannot outperform this simple baseline, then there is little practical value in using the more complex approach.
+| Held-out cell | Forecasts | Persistence RMSE (Ah) | Random Forest RMSE (Ah) | Gradient Boosting RMSE (Ah) |
+| --- | ---: | ---: | ---: | ---: |
+| B0005 | 149 | 0.0440 | 0.0431 | **0.0303** |
+| B0006 | 149 | 0.0671 | 0.0606 | **0.0595** |
+| B0007 | 149 | **0.0381** | 0.0486 | 0.0394 |
+| B0018 | 113 | 0.0581 | 0.0528 | **0.0473** |
+| Mean across cells |  | 0.0518 | 0.0512 | **0.0441** |
 
-## 4. Results
-Both the Random Forest and Gradient Boosting models outperformed the persistence baseline overall, with the Gradient Boosting model achieving the best forecasting accuracy (RMSE ≈ 0.045 Ah). However, the results also showed that the models did not outperform the baseline for every battery. For battery B0007, the persistence baseline produced lower prediction error, indicating that the machine learning models were better on average but not universally better.
+![Forecast residual diagnostics by battery and target cycle](figures/error_analysis.png)
 
-![Forecast vs persistence baseline, leave-one-battery-out](figures/forecast_gb_vs_persistence.png)
-Figure 1. Comparison of Gradient Boosting predictions against the persistence baseline using Leave-One-Battery-Out validation.
+The Gradient Boosting result is strongest on average, with persistence ahead on B0007. The last Random Forest fold assigns most of its split-based importance to recent capacity, consistent with that signal being a strong predictor over short horizons. The importance is descriptive of one fitted model and gives limited evidence about the physical mechanisms of battery degradation.
 
-This result reinforced the importance of evaluating the model on unseen batteries and comparing it against a simple baseline instead of relying only on overall performance metrics.
+## Separate same-cycle sanity check
 
-## 5. What the Model Learned
-Feature importance analysis showed that recent battery capacity was the strongest predictor of future capacity, which is expected for short-term forecasting. While the model also used voltage, temperature, and efficiency features, the results suggest that recent battery condition contributed most to the predictions.
-
-This finding shows that the model learned meaningful short-term degradation trends, but it also highlights that forecasting future battery health is still strongly influenced by the battery's current condition rather than learning the underlying degradation mechanisms.
-
-## 6. Limitations
-- The dataset contained only four independent batteries, limiting the model's ability to generalize to unseen degradation patterns.
-- The sliding-window approach increased the number of training samples, but the samples were not fully independent because they came from the same batteries.
-- The NASA dataset does not represent every commercial lithium-ion battery, so additional datasets would be needed before applying the model more broadly.
-- The project focuses on short-term forecasting rather than predicting an entire battery lifetime.
-
-## 7. Future Work
-With access to more battery data, I would expand the dataset to include a larger variety of degradation patterns and evaluate whether the model generalizes across different battery chemistries and operating conditions. I would also investigate longer forecasting horizons, incorporate additional physics-informed features, and compare tree-based models with sequence models once sufficient data is available.
-
----
-Full technical documentation, engineering decisions, and code: see [README.md](README.md) in this repository.
+An early pipeline check estimates the capacity of a completed cycle from measurements in that cycle. It excludes discharge duration because that feature is closely tied to capacity. Its held-out-cell R² ranged from 0.025 on B0018 to 0.906 on B0006. This reveals variation across cells. The forecast results in the table above address a separate target ten cycles in the future.
